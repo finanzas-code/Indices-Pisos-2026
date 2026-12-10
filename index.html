@@ -156,10 +156,14 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--tx);min-h
 <body>
 <div class="top idx-colors">
   <span class="top-ttl">P&G · Activos inmobiliarios</span>
-  <span class="bdg">Índices de alquiler · v3.36</span>
+  <span class="bdg">Índices de alquiler · v3.37</span>
   <div id="syncWrap" style="display:none;align-items:center;gap:8px">
     <button onclick="fetchOnChainYields()" id="bFetchOnChain" style="display:flex;align-items:center;gap:6px;padding:7px 14px;border-radius:8px;border:1px solid var(--br);background:var(--sf);font-family:'DM Sans',sans-serif;font-size:13px;font-weight:500;cursor:pointer;color:var(--tx)">⛓ Sync on-chain</button>
     <span id="onChainLog" style="font-size:11px;color:var(--mu);max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
+  </div>
+  <div id="cfgWrap" style="display:flex;align-items:center;gap:8px">
+    <button id="syncBtn" onclick="syncBtnClick()" style="padding:7px 14px;border-radius:8px;border:1px solid var(--br);background:var(--sf);font-family:'DM Sans',sans-serif;font-size:13px;font-weight:500;cursor:pointer;color:var(--tx)">🔒 Modo admin</button>
+    <span id="syncStatus" style="font-size:11px;color:var(--mu)"></span>
   </div>
   <button class="btn green" id="bAdm" style="display:none"><span class="dot"></span>Admin<span class="ac" id="ac">0/0</span></button>
   <div class="export-wrap" id="exportWrap" style="display:flex;position:relative;align-items:center">
@@ -426,6 +430,82 @@ Core Capital</textarea>
     <button class="bap" id="bAp">Aplicar y cerrar</button>
   </div>
 </div>
+
+<script>
+// ── Sincronización de configuración con el servidor (v3.37) ─────────
+// Todo lo que la app guarda en localStorage con prefijo rnt_ se comparte vía /api/config.
+// Lectores: cargan la configuración del servidor al abrir. Admin (con PIN): cada cambio se publica.
+(function(){
+  const PFX='rnt_', TS_KEY='sync_ts', PIN_KEY='sync_admin_pin';
+  const _set=Storage.prototype.setItem, _rem=Storage.prototype.removeItem;
+  let applying=false, ready=false, timer=null;
+  const getPin=()=>{try{return localStorage.getItem(PIN_KEY)||'';}catch(e){return '';}};
+  const snapshot=()=>{const d={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(PFX))d[k]=localStorage.getItem(k);}}catch(e){}return d;};
+  function setStatus(t,c){const el=document.getElementById('syncStatus');if(el){el.textContent=t;el.style.color=c||'var(--mu)';}}
+
+  async function push(force){
+    const pin=getPin();
+    if(!pin)return false;
+    try{
+      const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json','x-admin-pin':pin},body:JSON.stringify({data:snapshot()})});
+      const j=await r.json().catch(()=>({}));
+      if(r.status===401){_rem.call(localStorage,PIN_KEY);setStatus('PIN incorrecto','var(--r)');renderBtn();return false;}
+      if(!r.ok){setStatus('Error al guardar: '+(j.error||r.status),'var(--r)');return false;}
+      _set.call(localStorage,TS_KEY,String(j.ts));
+      setStatus('☁ Guardado '+new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}),'var(--g)');
+      return true;
+    }catch(e){setStatus('Sin conexión con el servidor','var(--r)');return false;}
+  }
+  function schedulePush(){
+    if(applying||!ready||!getPin())return;
+    clearTimeout(timer);timer=setTimeout(()=>push(),1500);
+  }
+  Storage.prototype.setItem=function(k,v){_set.call(this,k,v);if(this===localStorage&&typeof k==='string'&&k.startsWith(PFX))schedulePush();};
+  Storage.prototype.removeItem=function(k){_rem.call(this,k);if(this===localStorage&&typeof k==='string'&&k.startsWith(PFX))schedulePush();};
+
+  async function pull(){
+    try{
+      const r=await fetch('/api/config',{cache:'no-store'});
+      if(!r.ok){return;}
+      const j=await r.json();
+      const remoteTs=+j.ts||0, localTs=+(localStorage.getItem(TS_KEY)||0);
+      const keys=Object.keys(j.data||{});
+      if(!keys.length||remoteTs<=localTs)return;
+      applying=true;
+      Object.keys(snapshot()).forEach(k=>{if(!(k in j.data))_rem.call(localStorage,k);});
+      keys.forEach(k=>_set.call(localStorage,k,j.data[k]));
+      _set.call(localStorage,TS_KEY,String(remoteTs));
+      applying=false;
+      if(!sessionStorage.getItem('sync_reloaded')){sessionStorage.setItem('sync_reloaded','1');location.reload();}
+    }catch(e){applying=false;}
+    finally{ready=true;}
+  }
+
+  function renderBtn(){
+    const b=document.getElementById('syncBtn');if(!b)return;
+    if(getPin()){b.textContent='☁ Publicar ahora';b.title='Publica tu configuración en el servidor (también se guarda sola al cambiar algo)';}
+    else{b.textContent='🔒 Modo admin';b.title='Introduce el PIN para guardar cambios en el servidor';}
+  }
+  window.syncBtnClick=async function(){
+    if(!getPin()){
+      const p=prompt('PIN de administrador:');if(!p)return;
+      try{
+        const r=await fetch('/api/config?check=1',{method:'POST',headers:{'x-admin-pin':p}});
+        if(!r.ok){const j=await r.json().catch(()=>({}));alert(r.status===401?'PIN incorrecto':('No se pudo validar: '+(j.error||r.status)));return;}
+        _set.call(localStorage,PIN_KEY,p);renderBtn();
+        if(confirm('PIN correcto. ¿Publicar ahora la configuración de ESTE navegador en el servidor? (sobrescribe la que haya guardada)'))await push(true);
+        else setStatus('Modo admin activo');
+      }catch(e){alert('Sin conexión con el servidor');}
+    }else{
+      if(confirm('¿Publicar la configuración de este navegador en el servidor?'))await push(true);
+    }
+  };
+  window.syncLogout=function(){_rem.call(localStorage,PIN_KEY);renderBtn();setStatus('Solo lectura');};
+
+  document.addEventListener('DOMContentLoaded',()=>{renderBtn();setStatus(getPin()?'Modo admin':'Solo lectura');});
+  pull();
+})();
+</script>
 
 <script>
 // Canonical list of pisos for the textarea — single source of truth
