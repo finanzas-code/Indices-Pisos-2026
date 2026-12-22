@@ -156,7 +156,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--tx);min-h
 <body>
 <div class="top idx-colors">
   <span class="top-ttl">P&G · Activos inmobiliarios</span>
-  <span class="bdg">Índices de alquiler · v3.37</span>
+  <span class="bdg">Índices de alquiler · v3.38</span>
   <div id="syncWrap" style="display:none;align-items:center;gap:8px">
     <button onclick="fetchOnChainYields()" id="bFetchOnChain" style="display:flex;align-items:center;gap:6px;padding:7px 14px;border-radius:8px;border:1px solid var(--br);background:var(--sf);font-family:'DM Sans',sans-serif;font-size:13px;font-weight:500;cursor:pointer;color:var(--tx)">⛓ Sync on-chain</button>
     <span id="onChainLog" style="font-size:11px;color:var(--mu);max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
@@ -432,7 +432,7 @@ Core Capital</textarea>
 </div>
 
 <script>
-// ── Sincronización de configuración con el servidor (v3.37) ─────────
+// ── Sincronización de configuración con el servidor (v3.38) ─────────
 // Todo lo que la app guarda en localStorage con prefijo rnt_ se comparte vía /api/config.
 // Lectores: cargan la configuración del servidor al abrir. Admin (con PIN): cada cambio se publica.
 (function(){
@@ -2572,7 +2572,6 @@ function fetchReenlever(){
 
     const PISO='Reenlever (Aave)';
     const WALLETS=['0x74D1d150b120E64cbFdD1318F594BA9630743322','0xF4a74d6dC130cF8ACE265e0668E37c34EB97Cd23'];
-    const API_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6ImVjZGNjZDhiLTVmYjAtNDExMC1iZWUxLTY2ZGNhODQwZjE2MyIsIm9yZ0lkIjoiNDc4Njc3IiwidXNlcklkIjoiNDkyNDY4IiwidHlwZUlkIjoiZmQ5Zjk4ZTUtZTc1Yy00Mjk0LWJkZjYtMmZiZTg0NjgzZmZiIiwidHlwZSI6IlBST0pFQ1QiLCJpYXQiOjE3Njk4NjYwMTIsImV4cCI6NDkyNTYyNjAxMn0.StuCFBwn4_Wv32m2FeuCeuMzJPVVWlewCwE2VxnMzto';
     const AMATUSDT_CONTRACT='0xfaF2338E041258A43c062d60296A9F8f0F8C2121';
     const START_DATE='2026-08-24';
     const DECIMALS=6;
@@ -3235,7 +3234,7 @@ function _buildExcel(){
 }
 
 // ── On-chain yields via Moralis ──────────────────────────────────────────────
-const MORALIS_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6ImVjZGNjZDhiLTVmYjAtNDExMC1iZWUxLTY2ZGNhODQwZjE2MyIsIm9yZ0lkIjoiNDc4Njc3IiwidXNlcklkIjoiNDkyNDY4IiwidHlwZUlkIjoiZmQ5Zjk4ZTUtZTc1Yy00Mjk0LWJkZjYtMmZiZTg0NjgzZmZiIiwidHlwZSI6IlBST0pFQ1QiLCJpYXQiOjE3Njk4NjYwMTIsImV4cCI6NDkyNTYyNjAxMn0.StuCFBwn4_Wv32m2FeuCeuMzJPVVWlewCwE2VxnMzto';
+// La clave de Moralis vive en el servidor (api/moralis.js, variable MORALIS_KEY)
 
 // USDT and USDC on Polygon
 const STABLE_CONTRACTS={
@@ -3251,15 +3250,15 @@ const YIELD_WALLETS=new Set([
 ]);
 
 async function fetchWalletTransfers(address){
-  const url=`https://deep-index.moralis.io/api/v2.2/${address}/erc20/transfers?chain=polygon&limit=100`;
-  const res=await fetch(url,{headers:{'X-API-Key':MORALIS_KEY}});
+  const url=`/api/moralis?type=transfers&address=${address}`;
+  const res=await fetch(url);
   if(!res.ok)throw new Error(`Moralis ${res.status} para ${address}`);
   const data=await res.json();
   // Handle pagination — fetch all pages
   let transfers=[...data.result];
   let cursor=data.cursor;
   while(cursor){
-    const r2=await fetch(url+'&cursor='+encodeURIComponent(cursor),{headers:{'X-API-Key':MORALIS_KEY}});
+    const r2=await fetch(url+'&cursor='+encodeURIComponent(cursor));
     const d2=await r2.json();
     transfers=[...transfers,...d2.result];
     cursor=d2.cursor;
@@ -3456,9 +3455,9 @@ async function erc20BalanceRPC(contract,wallet,decimals=18){
 
 // ── On-chain token holdings ───────────────────────────────────────────────────
 async function fetchWalletTokens(address){
-  const url=`https://deep-index.moralis.io/api/v2.2/${address}/erc20?chain=polygon`;
+  const url=`/api/moralis?type=tokens&address=${address}`;
   try{
-    const r=await fetch(url,{headers:{'X-API-Key':MORALIS_KEY}});
+    const r=await fetch(url);
     if(!r.ok)return[];
     const tokens=await r.json();
     return Array.isArray(tokens)?tokens:[];
